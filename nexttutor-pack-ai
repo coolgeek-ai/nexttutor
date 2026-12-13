@@ -1,0 +1,503 @@
+# nexttutor AI 扩展包 (第四篇: 第 21–25 章)。不执行任何命令, 只定义变量与钩子; 由 nexttutor 的 load_packs 加载。
+PACK_ID=ai
+PACK_NAME="AI 扩展包"
+PACK_VERSION=0.1.0
+PACK_CORE_MIN=3.1
+
+# 固定版本 (核对日期 2026-12-11, 来源 npm 注册表与各厂商 SDK 类型定义; 主版本固定, 与核心一致)
+V_AI=7 V_AI_REACT=4 V_AI_ANTHROPIC=4 V_AI_OPENAI=4 V_AI_DEEPSEEK=3
+V_AI_MODEL_ANTHROPIC="claude-sonnet-5-5" V_AI_MODEL_OPENAI="gpt-5.4-mini" V_AI_MODEL_DEEPSEEK="deepseek-v4-flash"
+V_NAMES+=" AI AI_REACT AI_ANTHROPIC AI_OPENAI AI_DEEPSEEK AI_MODEL_ANTHROPIC AI_MODEL_OPENAI AI_MODEL_DEEPSEEK"
+
+pack_ai_catalog() {
+  CATALOG+=(
+"AI_PROVIDER|AI|对话模型厂商: anthropic (默认) / openai / deepseek|0|1"
+"AI_MODEL|AI|可选。覆盖默认型号 (以厂商官方模型列表为准)|0|1"
+"ANTHROPIC_API_KEY|AI|Anthropic API Key (默认厂商)。可留空: 没有密钥时 AI 功能显示为未启用, 站点其余功能不受影响|1|1"
+"OPENAI_API_KEY|AI|可选。仅当 AI_PROVIDER=openai|1|1"
+"DEEPSEEK_API_KEY|AI|可选。仅当 AI_PROVIDER=deepseek|1|1"
+"AI_EMBED_PROVIDER|AI|嵌入模型厂商 (第 23 章): voyage (默认) / openai|0|1"
+"AI_EMBED_API_KEY|AI|嵌入模型 API Key (第 23 章; 没有也能用全文检索降级)|1|1"
+"AI_DAILY_TOKEN_BUDGET|AI|每日 token 预算上限 (第 25 章; 留空用保守默认值)|0|1"
+"PROD_AI_PROVIDER|AI 生产|生产用的模型厂商|0|0"
+"PROD_AI_MODEL|AI 生产|可选。生产用型号|0|0"
+"PROD_ANTHROPIC_API_KEY|AI 生产|生产用 Anthropic API Key (建议与开发分开, 单独设预算)|1|0"
+"PROD_OPENAI_API_KEY|AI 生产|可选。生产用 OpenAI API Key|1|0"
+"PROD_DEEPSEEK_API_KEY|AI 生产|可选。生产用 DeepSeek API Key|1|0"
+"PROD_AI_EMBED_PROVIDER|AI 生产|可选。生产用嵌入厂商|0|0"
+"PROD_AI_EMBED_API_KEY|AI 生产|可选。生产用嵌入 API Key|1|0"
+"PROD_AI_DAILY_TOKEN_BUDGET|AI 生产|可选。生产每日 token 预算|0|0"
+  )
+}
+
+# 都是可选项 (osec): 没配置就不推送, 所以不配任何 AI 密钥也能 pushenv / 部署 / verify-live
+pack_ai_pushmap() {
+  PUSH_MAP+=(
+"AI_PROVIDER|AI_PROVIDER|osec" "AI_MODEL|AI_MODEL|osec"
+"ANTHROPIC_API_KEY|ANTHROPIC_API_KEY|osec" "OPENAI_API_KEY|OPENAI_API_KEY|osec" "DEEPSEEK_API_KEY|DEEPSEEK_API_KEY|osec"
+"AI_EMBED_PROVIDER|AI_EMBED_PROVIDER|osec" "AI_EMBED_API_KEY|AI_EMBED_API_KEY|osec"
+"AI_DAILY_TOKEN_BUDGET|AI_DAILY_TOKEN_BUDGET|osec"
+  )
+}
+
+pack_ai_welcome() { printf '  · AI 扩展包已启用: 第四篇 (第 21–25 章) 在核心全部完成之后。没有 AI 密钥也能学完, 只是真实模型调用的部分显示为未启用。\n'; }
+pack_ai_enable_note() {
+  cat <<'EOF'
+下一步:
+  nexttutor --level 4     直接进入第四篇 (需要已完成核心的项目: 默认 ~/nexttutor-lab/inbound-travel)
+  nexttutor config        配置 ANTHROPIC_API_KEY 等 (可以先不配: 没有密钥也能通过判题)
+提示: 扩展包会往你的项目里新增源码, 之前通过的 gates 记录会失效, 做完每一课后重新运行 gates 即可。
+停用: nexttutor pack disable ai (项目文件与进度都保留)
+EOF
+}
+pack_ai_finish() {
+  printf '\n%sAI 扩展包%s: 你已走完第四篇。核心站点不依赖 AI 密钥; AI 功能可以随时用 nexttutor pack disable ai 从课程里隐藏 (项目文件保留)。\n' "$C_T" "$C_R"
+}
+
+pack_ai_docs() {
+  cat <<'EOF'
+AI SDK      https://ai-sdk.dev/docs     (Next.js 快速入门 / 流式 / 工具调用 / 测试)
+Claude      https://docs.claude.com     (模型列表 · API 参考)    OpenAI  https://platform.openai.com/docs    DeepSeek  https://api-docs.deepseek.com
+pgvector    https://github.com/pgvector/pgvector   (第 23 章)
+EOF
+}
+
+pack_ai_doctor() {
+  local prov key k
+  printf '\n%sAI 扩展包%s\n' "$C_T" "$C_R"
+  prov=$(conf_get AI_PROVIDER); prov=${prov:-anthropic}
+  case $prov in anthropic) k=ANTHROPIC_API_KEY ;; openai) k=OPENAI_API_KEY ;; deepseek) k=DEEPSEEK_API_KEY ;; *) k="" ;; esac
+  if [[ -z $k ]]; then printf '  %s✘%s AI_PROVIDER=%s 不是 anthropic / openai / deepseek\n' "$C_E" "$C_R" "$prov"; return 0; fi
+  key=$(conf_get "$k")
+  if [[ -n $key ]]; then printf '  %s✔%s 对话模型: %s (%s 已配置)\n' "$C_G" "$C_R" "$prov" "$k"
+  else printf '  %s·%s 对话模型: %s 未配置 %s (可选: 没有密钥时 AI 功能显示为未启用)\n' "$C_D" "$C_R" "$prov" "$k"; fi
+  return 0
+}
+
+pack_ai_prod_check() {
+  local p; p=$(conf_get PROD_AI_PROVIDER)
+  if [[ -n $p && ! $p =~ ^(anthropic|openai|deepseek)$ ]]; then
+    printf '  %s✘%s PROD_AI_PROVIDER 必须是 anthropic / openai / deepseek (当前: %s)\n' "$C_E" "$C_R" "$p"; return 1
+  fi
+  local k v dev
+  for k in ANTHROPIC_API_KEY OPENAI_API_KEY DEEPSEEK_API_KEY; do
+    v=$(conf_get "PROD_$k"); dev=$(conf_get "$k")
+    [[ -n $v && $v == "$dev" ]] && printf '  %s△%s PROD_%s 与开发用的相同: 建议为生产单独建一个 Key 并设置用量上限 (仅提醒)\n' "$C_Y" "$C_R" "$k"
+  done
+  return 0
+}
+
+pack_ai_verify_live() {
+  [[ -f $APP/src/app/api/ai/chat/route.ts ]] || return 0   # 还没做第 21 章就不检查
+  local code
+  code=$(curl -sS -o "$VL_TD/ai.body" -w '%{http_code}' --max-time 30 -X POST -H 'content-type: application/json' -d '{}' "$VL_ORIGIN/api/ai/chat" 2>/dev/null) || code=000
+  # 没有密钥 → 503 ai_disabled; 有密钥 → 400 (请求体不合法, 不会调用模型, 不花钱)。其他都不对
+  if [[ $code == 503 ]] && grep -q 'ai_disabled' "$VL_TD/ai.body"; then vl_ok "AI 接口: 未配置密钥, 按设计返回 503 ai_disabled  [503]"
+  elif [[ $code == 400 ]]; then vl_ok "AI 接口: 已配置密钥, 非法请求被拒绝  [400]"
+  else vl_bad "/api/ai/chat  [$code] (应为 503 ai_disabled 或 400; 检查是否已部署包含第 21 章的最新提交)"; fi
+  vl_get /ask
+  if [[ $VL_CODE == 200 ]]; then vl_ok "/ask 页面可访问  [200]"; else vl_bad "/ask  [$VL_CODE]"; fi
+  if grep -Eq 'sk-ant-|sk-[A-Za-z0-9]{20,}' "$VL_TD/body"; then vl_bad "/ask 页面源码里发现疑似 AI 密钥!"; else vl_ok "/ask 页面里没有密钥特征"; fi
+}
+
+pack_ai_lessons() {
+chapter "L4 AI · 21 接入模型"
+
+add "启用 AI 扩展包并配置模型" 'fhas .env.local "^AI_PROVIDER=" && fhas .env.example "^AI_PROVIDER="' app <<'T'
+🔖 AI 扩展包 · 对话模型默认 Anthropic Claude, 也可切换 OpenAI / DeepSeek
+第四篇在你的询盘站上加三件事: 站内问答、自然语言转表单 (只预填)、工具调用。原则: 核心功能永远不依赖 AI。
+  · 没有 AI 密钥, 站点照常构建、部署、通过 verify-live; AI 页面只显示"未启用"
+  · 判题从不调用模型, 你没有余额也能通过全部课程
+  · 密钥和其他账号一样只存在 ~/.config/nexttutor/accounts.env, 不进项目、不进 git
+配置: connect → 选 AI_PROVIDER 填 anthropic (想用别家就填 openai / deepseek)。ANTHROPIC_API_KEY 可以现在填, 也可以先留空。
+
+▶ 1) connect 设置 AI_PROVIDER (和可选的密钥)
+  2) mkenv --force 写入 .env.local
+  3) 把变量名补进 .env.example (只有名字, 没有值):
+printf 'AI_PROVIDER=\nAI_MODEL=\nANTHROPIC_API_KEY=\nOPENAI_API_KEY=\nDEEPSEEK_API_KEY=\n' >> .env.example
+📖 https://docs.claude.com
+%%hint
+connect          (选 AI_PROVIDER → anthropic)
+mkenv --force
+printf 'AI_PROVIDER=\nAI_MODEL=\nANTHROPIC_API_KEY=\nOPENAI_API_KEY=\nDEEPSEEK_API_KEY=\n' >> .env.example
+%%solve
+last: printf
+nt_conf AI_PROVIDER anthropic
+mkenv --force
+@text
+T
+
+add "安装 AI SDK 与厂商适配包" 'pkg ai && pkg "@ai-sdk/react" && pkg "@ai-sdk/anthropic" && pkg "@ai-sdk/openai" && pkg "@ai-sdk/deepseek"' app <<'T'
+🔖 AI SDK {{AI}} (ai · @ai-sdk/react {{AI_REACT}} · @ai-sdk/anthropic {{AI_ANTHROPIC}} · @ai-sdk/openai {{AI_OPENAI}} · @ai-sdk/deepseek {{AI_DEEPSEEK}})
+AI SDK 是 TypeScript 的统一接口: 同一套 streamText / useChat 代码, 换厂商只换适配包。三家适配包都装上, 之后用 AI_PROVIDER 切换, 不用改代码。
+⚠ AI SDK 版本迭代很快 (写课日 2026-12-11 是 7.x); 看到旧教程里的 toUIMessageStreamResponse()、不带 await 的 convertToModelMessages() 等写法, 以官方文档和本课程为准。
+
+▶ 运行:
+npm i ai@{{AI}} @ai-sdk/react@{{AI_REACT}} @ai-sdk/anthropic@{{AI_ANTHROPIC}} @ai-sdk/openai@{{AI_OPENAI}} @ai-sdk/deepseek@{{AI_DEEPSEEK}}
+📖 https://ai-sdk.dev/docs
+%%hint
+npm i ai@{{AI}} @ai-sdk/react@{{AI_REACT}} @ai-sdk/anthropic@{{AI_ANTHROPIC}} @ai-sdk/openai@{{AI_OPENAI}} @ai-sdk/deepseek@{{AI_DEEPSEEK}}
+Node 需要 22+ (本教程已固定 {{NODE}})。
+%%solve
+last: npm i
+@text
+T
+
+add "模型配置模块 (缺密钥不报错)" 'fhas src/ai/config.ts "class AiDisabledError" && fhas src/ai/model.ts "server-only" && fhas src/ai/model.ts "getModel" && ! fhas src/ai/model.ts "^(export )?const [A-Za-z_]+ *= *process\.env" && fx src/ai/config.test.ts && unit_ok' app <<'T'
+🔖 AI SDK {{AI}} · Zod {{ZOD}} · Vitest {{VITEST}}
+最重要的一条: 【模块顶层不读密钥、不抛错】。否则没有密钥时 next build 就会失败, 整个站点都发布不了。所以拆成两层:
+  config.ts   纯逻辑 (环境由调用方传入), 可以直接单元测试; 缺密钥抛 AiDisabledError
+  model.ts    import "server-only", 只在请求处理函数里调用 getModel() 才真正创建客户端
+默认型号 (核对日期 2026-12-11) 写在 config.ts 里: Anthropic {{AI_MODEL_ANTHROPIC}} · OpenAI {{AI_MODEL_OPENAI}} · DeepSeek {{AI_MODEL_DEEPSEEK}}; 以厂商官方模型列表为准, 也可以用 AI_MODEL 覆盖。
+
+▶ 运行:
+mkdir -p src/ai
+cat > src/ai/config.ts <<'EOF'
+// 纯逻辑: 环境由调用方传入, 本文件不读 process.env、不含任何密钥, 所以可以放心做单元测试。
+export class AiDisabledError extends Error {
+  constructor(message = "AI is not configured") {
+    super(message);
+    this.name = "AiDisabledError";
+  }
+}
+
+export const PROVIDERS = ["anthropic", "openai", "deepseek"] as const;
+export type Provider = (typeof PROVIDERS)[number];
+
+const KEY_NAMES: Record<Provider, string> = {
+  anthropic: "ANTHROPIC_API_KEY",
+  openai: "OPENAI_API_KEY",
+  deepseek: "DEEPSEEK_API_KEY",
+};
+
+// 默认型号 (核对日期 2026-12-11); 以各厂商官方模型列表为准, 也可以用 AI_MODEL 覆盖
+const DEFAULT_MODELS: Record<Provider, string> = {
+  anthropic: "{{AI_MODEL_ANTHROPIC}}",
+  openai: "{{AI_MODEL_OPENAI}}",
+  deepseek: "{{AI_MODEL_DEEPSEEK}}",
+};
+
+export type AiEnv = Record<string, string | undefined>;
+export type AiConfig = { provider: Provider; model: string; apiKey: string };
+
+function isProvider(value: string): value is Provider {
+  return (PROVIDERS as readonly string[]).includes(value);
+}
+
+export function resolveAiConfig(env: AiEnv): AiConfig {
+  const provider = env.AI_PROVIDER?.trim() || "anthropic";
+  if (!isProvider(provider)) throw new AiDisabledError(`Unknown AI_PROVIDER: ${provider}`);
+  const apiKey = env[KEY_NAMES[provider]]?.trim();
+  if (!apiKey) throw new AiDisabledError(`${KEY_NAMES[provider]} is not set`);
+  return { provider, model: env.AI_MODEL?.trim() || DEFAULT_MODELS[provider], apiKey };
+}
+
+export function isAiEnabled(env: AiEnv): boolean {
+  try {
+    resolveAiConfig(env);
+    return true;
+  } catch {
+    return false;
+  }
+}
+EOF
+cat > src/ai/model.ts <<'EOF'
+import "server-only";
+import { createAnthropic } from "@ai-sdk/anthropic";
+import { createDeepSeek } from "@ai-sdk/deepseek";
+import { createOpenAI } from "@ai-sdk/openai";
+import type { LanguageModel } from "ai";
+import { isAiEnabled, resolveAiConfig } from "./config";
+
+export { AiDisabledError } from "./config";
+
+export function aiEnabled(): boolean {
+  return isAiEnabled(process.env);
+}
+
+// 只在请求处理函数里调用: 模块顶层不读密钥、不抛错, 所以没有密钥时 next build 也能通过。
+export function getModel(): LanguageModel {
+  const { provider, model, apiKey } = resolveAiConfig(process.env);
+  switch (provider) {
+    case "anthropic":
+      return createAnthropic({ apiKey })(model);
+    case "openai":
+      return createOpenAI({ apiKey })(model);
+    case "deepseek":
+      return createDeepSeek({ apiKey })(model);
+  }
+}
+EOF
+cat > src/ai/config.test.ts <<'EOF'
+import { describe, expect, it } from "vitest";
+import { AiDisabledError, isAiEnabled, resolveAiConfig } from "./config";
+
+describe("resolveAiConfig", () => {
+  it("throws AiDisabledError when no key is set", () => {
+    expect(() => resolveAiConfig({})).toThrow(AiDisabledError);
+  });
+  it("treats a blank key as missing", () => {
+    expect(() => resolveAiConfig({ ANTHROPIC_API_KEY: "   " })).toThrow(AiDisabledError);
+  });
+  it("defaults to anthropic", () => {
+    expect(resolveAiConfig({ ANTHROPIC_API_KEY: "k" }).provider).toBe("anthropic");
+  });
+  it("reads the key of the chosen provider", () => {
+    const cfg = resolveAiConfig({ AI_PROVIDER: "openai", OPENAI_API_KEY: "k2" });
+    expect(cfg).toMatchObject({ provider: "openai", apiKey: "k2" });
+  });
+  it("does not fall back to another provider's key", () => {
+    expect(() => resolveAiConfig({ AI_PROVIDER: "openai", ANTHROPIC_API_KEY: "k" })).toThrow(AiDisabledError);
+  });
+  it("rejects an unknown provider", () => {
+    expect(() => resolveAiConfig({ AI_PROVIDER: "nope", ANTHROPIC_API_KEY: "k" })).toThrow(AiDisabledError);
+  });
+  it("lets AI_MODEL override the default", () => {
+    expect(resolveAiConfig({ ANTHROPIC_API_KEY: "k", AI_MODEL: "my-model" }).model).toBe("my-model");
+  });
+  it("isAiEnabled never throws", () => {
+    expect(isAiEnabled({})).toBe(false);
+    expect(isAiEnabled({ ANTHROPIC_API_KEY: "k" })).toBe(true);
+  });
+});
+EOF
+npm run format && npm test
+📖 https://ai-sdk.dev/docs/ai-sdk-core/testing
+%%hint
+npm test 必须显示 8 个测试全部通过。model.ts 顶层不能出现 const x = process.env.…; 读取只能发生在 getModel() 里面。
+%%solve
+last: npm test
+@text
+T
+
+add "流式聊天接口 /api/ai/chat" 'fx src/app/api/ai/chat/route.ts && fhas src/app/api/ai/chat/route.ts "ai_disabled" && fhas src/app/api/ai/chat/route.ts "503" && fhas src/app/api/ai/chat/route.ts "connection" && fhas src/app/api/ai/chat/route.ts "streamText" && ! fhas src/app/api/ai/chat/route.ts "export const runtime" && fhas src/ai/chat.ts "parseChatRequest" && fx src/ai/chat.test.ts && gates_ok' app <<'T'
+🔖 AI SDK {{AI}} · Next.js {{NEXT}} (Route Handler · connection) · Zod {{ZOD}}
+接口要做三件事, 顺序很重要:
+  1) 先看有没有密钥: 没有就返回 503 {"error":"ai_disabled"} (页面据此显示"未启用", 不报错)
+  2) 再校验请求体: 浏览器发来的一切都不可信 —— 限制消息条数和长度, 只保留文本片段, 丢掉工具/文件等其他类型
+  3) 最后才调用模型, 并限制最大输出; 提供商的原始错误不回传给浏览器
+说明: 本项目开着 Cache Components, 所以不要写 export const runtime = "nodejs" (构建会直接报错; Node.js 本来就是默认运行时)。用 await connection() 声明"这是请求期内容"。
+AI SDK {{AI}} 的写法: await convertToModelMessages(...), 返回 createUIMessageStreamResponse({ stream: toUIMessageStream({ stream: result.stream }) })。
+
+▶ 运行:
+mkdir -p src/app/api/ai/chat
+cat > src/ai/chat.ts <<'EOF'
+import type { UIMessage } from "ai";
+import { z } from "zod";
+
+export const MAX_MESSAGES = 20;
+export const MAX_CHARS = 2000; // 单条消息
+export const MAX_TOTAL_CHARS = 8000; // 整段对话
+
+export const SYSTEM_PROMPT = [
+  "You are the assistant for Discover China, a small inbound travel agency.",
+  "Answer questions about traveling in China briefly and honestly. Reply in the user's language.",
+  "If you are not sure about prices, visa rules or availability, say so and suggest sending an inquiry through the contact form.",
+  "Never claim to have booked or confirmed anything.",
+].join("\n");
+
+const messageSchema = z.object({
+  role: z.enum(["user", "assistant"]),
+  parts: z.array(z.looseObject({ type: z.string() })).max(32),
+});
+const bodySchema = z.object({ messages: z.array(messageSchema).min(1).max(MAX_MESSAGES) });
+
+export type ChatParse = { ok: true; messages: UIMessage[] } | { ok: false; error: string };
+
+// 浏览器发来的内容一律不可信: 只保留文本片段, 工具/文件等其他类型全部丢弃, 并限制条数与长度。
+export function parseChatRequest(body: unknown): ChatParse {
+  const parsed = bodySchema.safeParse(body);
+  if (!parsed.success) return { ok: false, error: "invalid_body" };
+  const messages: UIMessage[] = [];
+  let total = 0;
+  for (const [i, m] of parsed.data.messages.entries()) {
+    const text = m.parts.map((p) => (p.type === "text" && typeof p.text === "string" ? p.text : "")).join("");
+    if (text.length > MAX_CHARS) return { ok: false, error: "message_too_long" };
+    total += text.length;
+    if (text.trim()) messages.push({ id: `m${i}`, role: m.role, parts: [{ type: "text", text }] });
+  }
+  if (total > MAX_TOTAL_CHARS) return { ok: false, error: "conversation_too_long" };
+  if (messages.at(-1)?.role !== "user") return { ok: false, error: "invalid_body" };
+  return { ok: true, messages };
+}
+EOF
+cat > src/ai/chat.test.ts <<'EOF'
+import { describe, expect, it } from "vitest";
+import { MAX_CHARS, MAX_MESSAGES, parseChatRequest } from "./chat";
+
+const user = (text: string) => ({ role: "user", parts: [{ type: "text", text }] });
+const assistant = (text: string) => ({ role: "assistant", parts: [{ type: "step-start" }, { type: "text", text }] });
+
+describe("parseChatRequest", () => {
+  it("accepts a normal conversation", () => {
+    const r = parseChatRequest({ messages: [user("Hi"), assistant("Hello"), user("Visa?")] });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.messages).toHaveLength(3);
+  });
+  it("drops non-text parts sent by the browser", () => {
+    const r = parseChatRequest({ messages: [{ role: "user", parts: [{ type: "tool-x", input: {} }, { type: "text", text: "Hi" }] }] });
+    expect(r.ok && r.messages[0].parts).toEqual([{ type: "text", text: "Hi" }]);
+  });
+  it("rejects a non-object body", () => {
+    expect(parseChatRequest(null).ok).toBe(false);
+    expect(parseChatRequest({ messages: [] }).ok).toBe(false);
+  });
+  it("requires the last message to come from the user", () => {
+    expect(parseChatRequest({ messages: [user("Hi"), assistant("Hello")] }).ok).toBe(false);
+  });
+  it("rejects a message that is too long", () => {
+    expect(parseChatRequest({ messages: [user("x".repeat(MAX_CHARS + 1))] }).ok).toBe(false);
+  });
+  it("rejects too many messages", () => {
+    const many = Array.from({ length: MAX_MESSAGES + 1 }, () => user("Hi"));
+    expect(parseChatRequest({ messages: many }).ok).toBe(false);
+  });
+});
+EOF
+cat > src/app/api/ai/chat/route.ts <<'EOF'
+import { convertToModelMessages, createUIMessageStreamResponse, streamText, toUIMessageStream } from "ai";
+import { connection } from "next/server";
+import { AiDisabledError, getModel } from "@/ai/model";
+import { parseChatRequest, SYSTEM_PROMPT } from "@/ai/chat";
+
+const noStore = { "Cache-Control": "no-store" };
+const MAX_BODY_BYTES = 32_000;
+
+export async function POST(req: Request) {
+  await connection(); // 请求期内容: 不要在构建时被预渲染
+  let model;
+  try {
+    model = getModel();
+  } catch (e) {
+    if (e instanceof AiDisabledError) return Response.json({ error: "ai_disabled" }, { status: 503, headers: noStore });
+    throw e;
+  }
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) {
+    return Response.json({ error: "payload_too_large" }, { status: 413, headers: noStore });
+  }
+  const parsed = parseChatRequest(await req.json().catch(() => null));
+  if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400, headers: noStore });
+
+  const result = streamText({
+    model,
+    system: SYSTEM_PROMPT,
+    messages: await convertToModelMessages(parsed.messages),
+    maxOutputTokens: 600,
+    abortSignal: req.signal,
+  });
+  return createUIMessageStreamResponse({ stream: toUIMessageStream({ stream: result.stream }), headers: noStore });
+}
+EOF
+npm run format && gates
+没有配置密钥时接口返回 503 就是正确的。想亲自看: 构建并启动后, 另开一个终端运行
+  curl -i -X POST localhost:@PORT@/api/ai/chat -H 'content-type: application/json' -d '{}'
+📖 https://nextjs.org/docs/app/getting-started/route-handlers
+%%hint
+npm run format && gates
+gates 要全部通过 (lint · 类型 · 单测 · 构建); 构建在没有任何 AI 密钥的情况下也必须通过。
+不要写 export const runtime = "nodejs": 开着 Cache Components 时构建会报错。
+%%solve
+last: gates
+@text
+T
+
+add "聊天页 /ask (未启用时不影响其他页面)" 'fx src/app/ask/page.tsx && fhas src/app/ask/page.tsx "connection" && fhas src/app/ask/page.tsx "Suspense" && fhas src/components/ai/ChatBox.tsx "useChat" && fhas src/components/ai/ChatBox.tsx "DefaultChatTransport" && ! fhas src/components/ai/ChatBox.tsx "dangerouslySetInnerHTML" && gates_ok' app <<'T'
+🔖 AI SDK {{AI}} (useChat) · Next.js {{NEXT}} (Cache Components · Suspense)
+两个文件, 两个要点:
+  · ChatBox (客户端组件): useChat + DefaultChatTransport 指向 /api/ai/chat。模型输出一律当【纯文本】渲染 —— 永远不要对它用 dangerouslySetInnerHTML, 否则提示注入就变成了 XSS。
+  · /ask 页面 (服务端): 是否启用取决于【运行期】的环境变量, 所以判断放在 Suspense 里的动态组件中, 先 await connection()。否则构建时没有密钥, 页面就被固定成"未启用", 上线后配了密钥也不会变。
+页面保持英文, 与站点其余内容一致。
+
+▶ 运行:
+mkdir -p src/components/ai src/app/ask
+cat > src/components/ai/ChatBox.tsx <<'EOF'
+"use client";
+
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport } from "ai";
+import { useState } from "react";
+
+const transport = new DefaultChatTransport({ api: "/api/ai/chat" });
+
+export function ChatBox() {
+  const [input, setInput] = useState("");
+  const { messages, sendMessage, status, error } = useChat({ transport });
+  const busy = status === "submitted" || status === "streaming";
+
+  return (
+    <div className="space-y-4">
+      <ul className="space-y-3" aria-live="polite">
+        {messages.map((m) => (
+          <li key={m.id} className={m.role === "user" ? "text-right" : ""}>
+            <span className="inline-block max-w-prose whitespace-pre-wrap rounded-lg bg-gray-100 px-3 py-2 text-left">
+              {m.parts.map((p, i) => (p.type === "text" ? <span key={i}>{p.text}</span> : null))}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {error && <p role="alert">Sorry, the assistant is unavailable right now. Please try again later.</p>}
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const text = input.trim();
+          if (!text || busy) return;
+          void sendMessage({ text });
+          setInput("");
+        }}
+      >
+        <input
+          className="flex-1 rounded border px-3 py-2"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          maxLength={2000}
+          placeholder="Ask about traveling in China…"
+          aria-label="Your question"
+        />
+        <button className="rounded bg-black px-4 py-2 text-white disabled:opacity-50" disabled={busy || !input.trim()}>
+          Send
+        </button>
+      </form>
+      <p className="text-sm text-gray-500">AI-generated answers can be wrong. Please confirm important details with us.</p>
+    </div>
+  );
+}
+EOF
+cat > src/app/ask/page.tsx <<'EOF'
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { connection } from "next/server";
+import { aiEnabled } from "@/ai/model";
+import { ChatBox } from "@/components/ai/ChatBox";
+
+export const metadata: Metadata = { title: "Ask our AI assistant" };
+
+// 是否启用取决于运行期的环境变量: 放进 Suspense 里的动态组件, 不要在构建时被固定下来。
+async function AskGate() {
+  await connection();
+  if (!aiEnabled()) return <p>The AI assistant is not enabled on this site.</p>;
+  return <ChatBox />;
+}
+
+export default function AskPage() {
+  return (
+    <main className="mx-auto max-w-2xl space-y-6 p-6">
+      <h1 className="text-2xl font-semibold">Ask our AI assistant</h1>
+      <Suspense fallback={<p>Loading…</p>}>
+        <AskGate />
+      </Suspense>
+    </main>
+  );
+}
+EOF
+npm run format && gates
+没有密钥时访问 /ask 应显示 "not enabled"; 在 .env.local 里配上密钥并重启后, 同一个页面就变成聊天框。
+📖 https://ai-sdk.dev/docs/ai-sdk-ui/chatbot
+%%hint
+npm run format && gates
+聊天页不要直接读 process.env: 判断放在 Suspense 内的服务端组件里, 先 await connection()。
+%%solve
+last: gates
+@text
+T
+}
